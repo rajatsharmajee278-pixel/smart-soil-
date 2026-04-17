@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Smart Soil Monitoring System</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    body { 
+      font-family: Arial;
+      background: #e8f5e9;
+      text-align: center;
+    }
+
+    h1 { color: green; }
+
+    .container {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    .card {
+      background: white;
+      padding: 20px;
+      margin: 10px;
+      border-radius: 10px;
+      width: 200px;
+      box-shadow: 0 0 10px rgba(0,0,0,0.2);
+    }
+
+    canvas {
+      max-width: 600px;
+      margin: 20px auto;
+    }
+
+    select, button {
+      padding: 10px;
+      margin: 10px;
+      border-radius: 5px;
+    }
+
+    #fertilizer, #crop, #report {
+      font-size: 18px;
+      margin-top: 10px;
+      font-weight: bold;
+      color: darkgreen;
+    }
+  </style>
+</head>
+
+<body>
+
+<h1>🌱 Smart Soil Monitoring System</h1>
+
+<!-- Region Selection -->
+<select id="region">
+  <option value="">Select Region</option>
+  <option value="north">North India</option>
+  <option value="south">South India</option>
+  <option value="east">East India</option>
+  <option value="west">West India</option>
+</select>
+
+<button onclick="location.reload()">🔄 Refresh</button>
+<button onclick="downloadReport()">📄 Download Report</button>
+
+<div class="container">
+
+  <div class="card">
+    <h3>Moisture</h3>
+    <p id="moisture">--</p>
+  </div>
+
+  <div class="card">
+    <h3>pH</h3>
+    <p id="ph">--</p>
+  </div>
+
+  <div class="card">
+    <h3>Temperature</h3>
+    <p id="temp">--</p>
+  </div>
+
+  <div class="card">
+    <h3>Humidity</h3>
+    <p id="hum">--</p>
+  </div>
+
+</div>
+
+<!-- Recommendations -->
+<div id="fertilizer">Fertilizer Recommendation: --</div>
+<div id="crop">Crop Recommendation: --</div>
+
+<!-- Report -->
+<div id="report">Report: --</div>
+
+<!-- Charts -->
+<canvas id="moistureChart"></canvas>
+<canvas id="phChart"></canvas>
+<canvas id="tempChart"></canvas>
+<canvas id="humChart"></canvas>
+
+<script>
+const channelID = "3345290";
+const readAPI = "V1AJSRFJRMUMFQ2P"; // 🔴 Replace this
+
+let labels = [];
+
+let moistureData = [];
+let phData = [];
+let tempData = [];
+let humData = [];
+
+let latestData = {};
+
+// Chart creator
+function createChart(id, label, dataArr) {
+  return new Chart(document.getElementById(id), {
+    type: "line",
+    data: {
+      labels: labels,
+      datasets: [{
+        label: label,
+        data: dataArr,
+        borderWidth: 2
+      }]
+    }
+  });
+}
+
+const moistureChart = createChart("moistureChart", "Moisture", moistureData);
+const phChart = createChart("phChart", "pH", phData);
+const tempChart = createChart("tempChart", "Temperature", tempData);
+const humChart = createChart("humChart", "Humidity", humData);
+
+// Fertilizer logic
+function fertilizerRec(ph, moisture) {
+  if (ph < 6) return "Add Lime (Acidic Soil)";
+  if (ph > 7.5) return "Add Sulfur (Alkaline Soil)";
+  if (moisture < 30) return "Increase Irrigation";
+  return "Soil is Healthy";
+}
+
+// Crop logic
+function cropRec(region) {
+  switch(region) {
+    case "north": return "Wheat, Mustard";
+    case "south": return "Rice, Coconut";
+    case "east": return "Rice, Jute";
+    case "west": return "Cotton, Bajra";
+    default: return "Select region";
+  }
+}
+
+async function fetchData() {
+
+  let url = `https://api.thingspeak.com/channels/${channelID}/feeds.json?api_key=${readAPI}&results=1`;
+
+  let response = await fetch(url);
+  let data = await response.json();
+
+  let feed = data.feeds[0];
+
+  let moisture = parseFloat(feed.field1);
+  let ph = parseFloat(feed.field2);
+  let temp = parseFloat(feed.field3);
+  let hum = parseFloat(feed.field4);
+
+  // Save latest
+  latestData = { moisture, ph, temp, hum };
+
+  // Display
+  document.getElementById("moisture").innerText = moisture;
+  document.getElementById("ph").innerText = ph;
+  document.getElementById("temp").innerText = temp;
+  document.getElementById("hum").innerText = hum;
+
+  // Time
+  let time = new Date().toLocaleTimeString();
+  labels.push(time);
+
+  function pushData(arr, val) {
+    if (arr.length >= 10) arr.shift();
+    arr.push(val);
+  }
+
+  pushData(moistureData, moisture);
+  pushData(phData, ph);
+  pushData(tempData, temp);
+  pushData(humData, hum);
+
+  if (labels.length > 10) labels.shift();
+
+  // Update charts
+  moistureChart.update();
+  phChart.update();
+  tempChart.update();
+  humChart.update();
+
+  // Recommendations
+  let fert = fertilizerRec(ph, moisture);
+  let region = document.getElementById("region").value;
+  let crop = cropRec(region);
+
+  document.getElementById("fertilizer").innerText =
+    "Fertilizer Recommendation: " + fert;
+
+  document.getElementById("crop").innerText =
+    "Crop Recommendation: " + crop;
+
+  // Report
+  document.getElementById("report").innerText =
+    `Report → Moisture: ${moisture}, pH: ${ph}, Temp: ${temp}, Humidity: ${hum}`;
+}
+
+// Download Report
+function downloadReport() {
+
+  if (!latestData.moisture) {
+    alert("No data available yet!");
+    return;
+  }
+
+  let region = document.getElementById("region").value;
+  let crop = cropRec(region);
+  let fert = fertilizerRec(latestData.ph, latestData.moisture);
+
+  let content = `
+SMART SOIL MONITORING REPORT
+
+Moisture: ${latestData.moisture}
+pH: ${latestData.ph}
+Temperature: ${latestData.temp}
+Humidity: ${latestData.hum}
+
+Fertilizer Recommendation: ${fert}
+Crop Recommendation: ${crop}
+  `;
+
+  let blob = new Blob([content], { type: "text/plain" });
+  let link = document.createElement("a");
+
+  link.href = URL.createObjectURL(blob);
+  link.download = "Soil_Report.txt";
+  link.click();
+}
+
+// Auto fetch
+setInterval(fetchData, 15000);
+fetchData();
+
+</script>
+
+</body>
+</html>
